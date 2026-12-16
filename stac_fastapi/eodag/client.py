@@ -54,7 +54,8 @@ class CustomCoreClient(AsyncBaseCoreClient):
 
         # list the federation extension and drop empty extension entries
         stac_extensions = list(landing_page.get("stac_extensions") or [])
-        conformance = getattr(self.stac_metadata_model, "_conformance_classes", None) or {}
+        stac_metadata_model = getattr(request.app.state, "stac_metadata_model", None)
+        conformance = getattr(stac_metadata_model, "_conformance_classes", None) or {}
         federation_extension_url = conformance.get("FederationExtension")
         if federation_extension_url and federation_extension_url not in stac_extensions:
             stac_extensions.append(federation_extension_url)
