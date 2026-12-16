@@ -186,13 +186,9 @@ class EodagCoreClient(CustomCoreClient):
                 eodag_args[token_key] = eodag_args.pop("token")
                 eodag_args.pop("provider")
                 eodag_args.pop("count", None)
-                search_result = await asyncio.to_thread(
-                    request.app.state.dag.search, **eodag_args
-                )
+                search_result = await asyncio.to_thread(request.app.state.dag.search, **eodag_args)
             else:
-                search_result = await asyncio.to_thread(
-                    eodag_search_next_page, request.app.state.dag, eodag_args
-                )
+                search_result = await asyncio.to_thread(eodag_search_next_page, request.app.state.dag, eodag_args)
         else:
             # search without ids or pagination
             search_result = await asyncio.to_thread(request.app.state.dag.search, validate=validate, **eodag_args)

@@ -52,7 +52,7 @@ class CustomCoreClient(AsyncBaseCoreClient):
         federation_backends = request.app.state.dag.providers.names
         federation_dict = {fb: get_federation_backend_dict(request, fb) for fb in federation_backends}
 
-        #list the federation extension and drop empty extension entries
+        # list the federation extension and drop empty extension entries
         stac_extensions = list(landing_page.get("stac_extensions") or [])
         conformance = getattr(self.stac_metadata_model, "_conformance_classes", None) or {}
         federation_extension_url = conformance.get("FederationExtension")
