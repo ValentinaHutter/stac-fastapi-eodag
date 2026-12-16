@@ -17,7 +17,7 @@
 # limitations under the License.
 """stac item."""
 
-from typing import Any, Optional
+from typing import Any, cast
 from urllib.parse import quote, unquote_plus, urlparse
 
 import orjson
@@ -28,7 +28,7 @@ from stac_fastapi.types.stac import Item
 
 from eodag.api.product._product import EOProduct
 from eodag.api.product.metadata_mapping import ONLINE_STATUS
-from eodag.utils import deepcopy, guess_file_type
+from eodag.utils import STAC_VERSION, deepcopy, guess_file_type
 from stac_fastapi.eodag.config import Settings, get_settings
 from stac_fastapi.eodag.errors import MisconfiguredError
 from stac_fastapi.eodag.models.links import ItemLinks
@@ -56,8 +56,8 @@ def _get_retrieve_body_for_order(order_link: str) -> dict[str, Any]:
 def create_stac_item(
     product: EOProduct,
     request: Request,
-    extension_names: Optional[list[str]],
-    request_json: Optional[Any] = None,
+    extension_names: list[str] | None,
+    request_json: Any | None = None,
 ) -> Item:
     """Create a STAC item from an EODAG product"""
     if product.collection is None:
@@ -104,7 +104,11 @@ def create_stac_item(
     )
 
     # TODO: remove downloadLink asset after EODAG assets rework
-    if is_product_online and not any(asset_name.endswith(".parquet") for asset_name in assets):
+    if (
+        is_product_online
+        and not any(asset_name.endswith(".parquet") for asset_name in assets)
+        and not any(asset_name == "zarr" or asset_name.endswith(".zarr") for asset_name in assets)
+    ):
         # eodag:download_link may be missing for some providers (e.g. planetary_computer)
         # but we still want to provide a download link for them when proxying is enabled.
         origin_href = properties.get("eodag:download_link")
@@ -158,6 +162,11 @@ def create_stac_item(
         item_id=quoted_id,
         retrieve_body=retrieve_body,
         request=request,
+        extension_names=link_extensions,
     ).get_links(extensions=link_extensions, extra_links=feature.get("links"), request_json=request_json)
 
-    return feature
+    feature["type"] = "Feature"
+    feature.setdefault("stac_extensions", [])
+    feature.setdefault("stac_version", STAC_VERSION)
+
+    return Item(**cast(Item, feature))

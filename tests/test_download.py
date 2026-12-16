@@ -23,8 +23,10 @@ from eodag import SearchResult
 from eodag.api.product import EOProduct
 from eodag.config import PluginConfig
 from eodag.plugins.authentication.aws_auth import AwsAuth
+from eodag.plugins.authentication.base import Authentication
 from eodag.plugins.download.aws import AwsDownload
 from eodag.plugins.download.http import HTTPDownload
+from eodag.utils.exceptions import AuthenticationError
 
 from stac_fastapi.eodag.config import get_settings
 
@@ -55,6 +57,16 @@ async def test_download_item_from_collection_no_stream(
     mock_download.assert_called_once()
     # downloaded file should have been immediatly deleted from the server
     assert not os.path.exists(expected_file), f"File {expected_file} should have been deleted"
+
+
+async def test_download_authentication_error_returns_server_error(request_valid_raw, defaults, mock_base_authenticate):
+    """Authentication failures must not be reported as missing assets."""
+    mock_base_authenticate.side_effect = AuthenticationError("Authentication failed")
+
+    await request_valid_raw(
+        f"data/cop_dataspace/{defaults.collection}/foo/downloadLink",
+        expected_status_code=500,
+    )
 
 
 async def test_download_auto_order_whitelist(
@@ -138,3 +150,41 @@ async def test_download_redirect_response(request_valid_raw, mock_search, mock_p
         expected_status_code=302,
         follow_redirects=False,
     )
+
+
+async def test_download_single_asset(
+    request_valid_raw, defaults, mock_http_base_stream_download, stream_response, mock_base_authenticate
+):
+    """Download a single asset should return a valid response if the asset exists"""
+    mock_http_base_stream_download.return_value = stream_response
+    product = EOProduct(
+        "cop_dataspace",
+        dict(
+            geometry="POINT (0 0)",
+            title="dummy_product",
+            id="dummy",
+        ),
+        collection=defaults.collection,
+    )
+    product.assets.update({"a1": {"href": "https://test.abc.com/a1"}})
+    config = PluginConfig()
+    config.priority = 0
+    downloader = HTTPDownload("cop_dataspace", config)
+    download_auth = Authentication("cop_dataspace", config)
+    product.register_downloader(downloader=downloader, authenticator=download_auth)
+
+    resp = await request_valid_raw(
+        f"data/cop_dataspace/{defaults.collection}/dummy/a1", search_result=SearchResult([product])
+    )
+    assert resp.content == b"ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+    assert resp.headers["content-disposition"] == 'attachment; filename="alphabet.txt"'
+    assert resp.headers["content-type"] == "text/plain"
+
+    # with invalid asset
+    response = await request_valid_raw(
+        f"data/cop_dataspace/{defaults.collection}/dummy/invalid_asset",
+        expected_status_code=404,
+        search_result=SearchResult([product]),
+    )
+
+    assert response.json()["description"] == "NotAvailableError: Asset invalid_asset is not available."

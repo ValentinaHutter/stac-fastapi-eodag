@@ -17,7 +17,7 @@
 # limitations under the License.
 """link helpers."""
 
-from typing import Any, Optional
+from typing import Any
 from urllib.parse import ParseResult, parse_qs, quote, unquote, urlencode, urljoin, urlparse
 
 import attr
@@ -105,8 +105,8 @@ class BaseLinks:
     def get_links(
         self,
         extensions: list[str],
-        extra_links: Optional[list[dict[str, Any]]] = None,
-        request_json: Optional[dict[str, Any]] = None,
+        extra_links: list[dict[str, Any]] | None = None,
+        request_json: dict[str, Any] | None = None,
     ) -> list[dict[str, Any]]:
         """
         Generate all the links.
@@ -142,10 +142,10 @@ class BaseLinks:
 class PagingLinks(BaseLinks):
     """Create links for paging."""
 
-    next: Optional[str] = attr.ib(kw_only=True, default=None)
-    federation_backend: Optional[str] = attr.ib(kw_only=True, default=None)
+    next: str | None = attr.ib(kw_only=True, default=None)
+    federation_backend: str | None = attr.ib(kw_only=True, default=None)
 
-    def link_next(self) -> Optional[dict[str, Any]]:
+    def link_next(self) -> dict[str, Any] | None:
         """Create link for next page."""
         if self.next is None:
             return None
@@ -187,11 +187,11 @@ class PagingLinks(BaseLinks):
 class CollectionSearchPagingLinks(BaseLinks):
     """Create links for paging in collection search results."""
 
-    next: Optional[dict[str, Any]] = attr.ib(kw_only=True, default=None)
-    prev: Optional[dict[str, Any]] = attr.ib(kw_only=True, default=None)
-    first: Optional[dict[str, Any]] = attr.ib(kw_only=True, default=None)
+    next: dict[str, Any] | None = attr.ib(kw_only=True, default=None)
+    prev: dict[str, Any] | None = attr.ib(kw_only=True, default=None)
+    first: dict[str, Any] | None = attr.ib(kw_only=True, default=None)
 
-    def link_next(self) -> Optional[dict[str, Any]]:
+    def link_next(self) -> dict[str, Any] | None:
         """Create link for next page."""
         if self.next is not None:
             href = merge_params(self.url, self.next["body"])
@@ -209,7 +209,7 @@ class CollectionSearchPagingLinks(BaseLinks):
 
         return None
 
-    def link_prev(self) -> Optional[dict[str, Any]]:
+    def link_prev(self) -> dict[str, Any] | None:
         """Create link for previous page."""
         if self.prev is not None:
             href = merge_params(self.url, self.prev["body"])
@@ -227,7 +227,7 @@ class CollectionSearchPagingLinks(BaseLinks):
 
         return None
 
-    def link_first(self) -> Optional[dict[str, Any]]:
+    def link_first(self) -> dict[str, Any] | None:
         """Create link for first page."""
         if self.first is not None:
             u = urlparse(self.url)
@@ -328,22 +328,52 @@ class ItemLinks(CollectionLinksBase):
     """Create inferred links specific to items."""
 
     item_id: str = attr.ib()
-    retrieve_body: Optional[dict[str, Any]] = attr.ib()
+    retrieve_body: dict[str, Any] | None = attr.ib()
+    extension_names: list[str] = attr.ib(factory=list)
 
     def link_self(self) -> dict[str, str]:
-        """Create the self link."""
+        """Create the self link.
+
+        A search filtered by ``federation:backends`` must keep that filter on
+        the item, or the next GET uses the preferred provider instead.
+        """
+        href = self.resolve(f"collections/{self.collection_id}/items/{self.item_id}")
+        backend = self._requested_federation_backend()
+        if backend:
+            href = merge_params(href, self._federation_backend_params(backend))
         return {
             "rel": Relations.self.value,
             "type": MimeTypes.geojson.value,
-            "href": self.resolve(f"collections/{self.collection_id}/items/{self.item_id}"),
+            "href": href,
             "title": "Original item link",
         }
+
+    def _federation_backend_params(self, backend: str) -> dict[str, list[str]]:
+        """Express the provider filter with an extension enabled on item requests."""
+        if "QueryExtension" in self.extension_names:
+            query_json = orjson.dumps({"federation:backends": {"eq": backend}}).decode()
+            return {"query": [quote(query_json)]}
+        if "FilterExtension" in self.extension_names:
+            # GET requests only accept CQL2 text, not CQL2 JSON
+            return {"filter": [quote(f"federation:backends='{backend}'")], "filter-lang": ["cql2-text"]}
+        return {}
+
+    def _requested_federation_backend(self) -> str | None:
+        """Return the provider the caller asked for, if any."""
+        state = getattr(self.request, "state", None)
+        eodag_args = getattr(state, "eodag_args", None)
+        if not isinstance(eodag_args, dict):
+            return None
+        backend = eodag_args.get("provider")
+        if isinstance(backend, str) and backend:
+            return backend
+        return None
 
     def link_collection(self) -> dict[str, str]:
         """Create the `collection` link."""
         return self.collection_link()
 
-    def collection_order_extension_link_retrieve(self) -> Optional[dict[str, Any]]:
+    def collection_order_extension_link_retrieve(self) -> dict[str, Any] | None:
         """Create the `retrieve` link."""
         href = self.resolve(f"collections/{self.collection_id}/order")
         link = {
