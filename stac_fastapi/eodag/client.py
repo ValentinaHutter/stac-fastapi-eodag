@@ -51,11 +51,14 @@ class CustomCoreClient(AsyncBaseCoreClient):
         # add federation backends infos
         federation_backends = request.app.state.dag.providers.names
         federation_dict = {fb: get_federation_backend_dict(request, fb) for fb in federation_backends}
-        landing_page["federation"] = federation_dict
 
-        federation_extension_url = self.stac_metadata_model._conformance_classes.get("FederationExtension")
-        if federation_extension_url is not None:
-            landing_page["stac_extensions"].append(federation_extension_url)
-        landing_page["stac_extensions"] = [e for e in landing_page["stac_extensions"] if e is not None]
+        #list the federation extension and drop empty extension entries
+        stac_extensions = list(landing_page.get("stac_extensions") or [])
+        conformance = getattr(self.stac_metadata_model, "_conformance_classes", None) or {}
+        federation_extension_url = conformance.get("FederationExtension")
+        if federation_extension_url and federation_extension_url not in stac_extensions:
+            stac_extensions.append(federation_extension_url)
+        landing_page["stac_extensions"] = [e for e in stac_extensions if e]
 
-        return landing_page
+        eodag_landing_page = EodagLandingPage(**landing_page, federation=federation_dict)
+        return eodag_landing_page
